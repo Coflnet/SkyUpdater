@@ -250,6 +250,21 @@ namespace Coflnet.Sky.Updater.Tests
             Assert.That(updater.Found, Is.EqualTo(new[] { late.Uuid }));
         }
 
+        /// <summary>
+        /// Without a listener on the activity source the page span is null, loading the page failed with a NullReferenceException
+        /// </summary>
+        [Test]
+        public async Task PageLoadWithoutActivitySpanDoesNotThrow()
+        {
+            var updater = new ScriptedPageUpdater();
+            var lastUpdate = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 3000);
+            var late = CreateAuction(lastUpdate.AddSeconds(-15));
+
+            await updater.Run(lastUpdate.LocalDateTime, new() { updater.Snapshot(lastUpdate.AddSeconds(60), null, late) }, withoutSpan: true);
+
+            Assert.That(updater.Found, Is.EqualTo(new[] { late.Uuid }));
+        }
+
         [Test]
         public async Task AuctionSeenInThePreviousSnapshotIsNotHandedOverAgain()
         {
@@ -397,13 +412,13 @@ namespace Coflnet.Sky.Updater.Tests
                 return response;
             };
 
-            public async Task<DateTime> Run(DateTime lastUpdate, List<Func<HttpResponseMessage>> answers)
+            public async Task<DateTime> Run(DateTime lastUpdate, List<Func<HttpResponseMessage>> answers, bool withoutSpan = false)
             {
                 script = answers;
                 Arrivals.Clear();
                 HandedOut.Clear();
                 pollToken = new CancellationTokenSource();
-                var result = await GetAndSavePage(0, new FakeProducer(), lastUpdate, new Activity("test"), pollToken, 0);
+                var result = await GetAndSavePage(0, new FakeProducer(), lastUpdate, withoutSpan ? null : new Activity("test"), pollToken, 0);
                 return result.Item1;
             }
         }

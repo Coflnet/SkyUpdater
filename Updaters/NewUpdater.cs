@@ -531,7 +531,8 @@ public class NewUpdater
             LogHeaderName(siteSpan, s, "age");
             LogHeaderName(siteSpan, s, "date");
             LogHeaderName(siteSpan, s, "cf-ray");
-            siteSpan.SetTag("host", System.Net.Dns.GetHostName());
+            // null when no listener samples the activity source
+            siteSpan?.SetTag("host", System.Net.Dns.GetHostName());
 
             _ = int.TryParse(s.Headers.Where(h => h.Key.ToLower() == "age").Select(h => h.Value).FirstOrDefault()?.FirstOrDefault(), out age);
 
