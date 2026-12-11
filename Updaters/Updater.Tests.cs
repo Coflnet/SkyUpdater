@@ -679,6 +679,8 @@ namespace Coflnet.Sky.Updater.Tests
             Assert.That(found.Single(f => f.uuid == y.Uuid).at - started, Is.LessThan(TimeSpan.FromSeconds(1)));
             Assert.That(updater.Now - started, Is.LessThan(TimeSpan.FromSeconds(1.5)), "the paused body was waited for");
             Assert.That(results.Select(r => r.Item1), Is.All.EqualTo(stamp.LocalDateTime));
+            Assert.That(race.FirstHandOverBy, Is.EqualTo(0));
+            Assert.That(race.FinishedBy, Is.EqualTo(1));
         }
 
         [Test]
@@ -702,6 +704,9 @@ namespace Coflnet.Sky.Updater.Tests
             Assert.That(updater.Now - started, Is.LessThan(TimeSpan.FromSeconds(1.5)));
             Assert.That(results.Select(r => r.Item1), Is.All.EqualTo(stamp.LocalDateTime));
             Assert.That(updater.Found.Select(f => f.uuid), Is.EqualTo(new[] { x.Uuid }));
+            Assert.That(race.FirstHandOverBy, Is.EqualTo(0));
+            Assert.That(race.FinishedBy, Is.EqualTo(0));
+            Assert.That(race.IsFinished, Is.True);
         }
 
         [Test]
@@ -930,6 +935,22 @@ namespace Coflnet.Sky.Updater.Tests
             Assert.That(race.BodyWall, Is.EqualTo(TimeSpan.Zero));
             Assert.That(race.BodyCpu, Is.EqualTo(TimeSpan.Zero));
             Assert.That(race.BodyGcPause, Is.EqualTo(TimeSpan.Zero));
+            Assert.That(race.FirstHandOverBy, Is.EqualTo(-1));
+            Assert.That(race.FinishedBy, Is.EqualTo(-1));
+        }
+
+        [Test]
+        public void LaterClaimsCannotChangeTheFirstHandOverOrFinish()
+        {
+            var race = new NewUpdater.PageRace();
+
+            Assert.That(race.TryClaimFirstHandOver(2), Is.True);
+            Assert.That(race.TryClaimFirstHandOver(3), Is.False);
+            Assert.That(race.FirstHandOverBy, Is.EqualTo(2));
+            Assert.That(race.TryClaimFinish(3), Is.True);
+            Assert.That(race.TryClaimFinish(4), Is.False);
+            Assert.That(race.FinishedBy, Is.EqualTo(3));
+            Assert.That(race.IsFinished, Is.True);
         }
 
         [Test]
