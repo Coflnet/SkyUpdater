@@ -205,8 +205,8 @@ public class NewUpdater
     /// </summary>
     public class PageRace
     {
-        private int firstHandOver;
-        private int finishedBy;
+        private int firstHandOverBy = -1;
+        private int finishedBy = -1;
         private int requests;
         private int otherAnswers;
         private long bodyStart;
@@ -249,6 +249,16 @@ public class NewUpdater
         /// </summary>
         public int OtherAnswers => Volatile.Read(ref otherAnswers);
 
+        /// <summary>
+        /// ID of the download that handed over the first new auction, or -1 if none did.
+        /// </summary>
+        public int FirstHandOverBy => Volatile.Read(ref firstHandOverBy);
+
+        /// <summary>
+        /// ID of the download that finished the round, or -1 while unfinished.
+        /// </summary>
+        public int FinishedBy => Volatile.Read(ref finishedBy);
+
         internal void CountResponse(System.Net.HttpStatusCode status)
         {
             Interlocked.Increment(ref requests);
@@ -259,9 +269,9 @@ public class NewUpdater
         /// <summary>
         /// True for the one download that hands over the first auction of the round
         /// </summary>
-        internal bool TryClaimFirstHandOver()
+        internal bool TryClaimFirstHandOver(int downloadId)
         {
-            if (Interlocked.CompareExchange(ref firstHandOver, 1, 0) != 0)
+            if (Interlocked.CompareExchange(ref firstHandOverBy, downloadId, -1) != -1)
                 return false;
             bodyStart = Stopwatch.GetTimestamp();
             cpuStart = Environment.CpuUsage.TotalTime;
@@ -272,9 +282,9 @@ public class NewUpdater
         /// <summary>
         /// True for the one download that finishes the round
         /// </summary>
-        internal bool TryClaimFinish()
+        internal bool TryClaimFinish(int downloadId)
         {
-            if (Interlocked.CompareExchange(ref finishedBy, 1, 0) != 0)
+            if (Interlocked.CompareExchange(ref finishedBy, downloadId, -1) != -1)
                 return false;
             cpuEnd = Environment.CpuUsage.TotalTime;
             gcEnd = GC.GetTotalPauseDuration();
@@ -286,7 +296,7 @@ public class NewUpdater
         /// <summary>
         /// True once one download has read its new auctions to the end
         /// </summary>
-        public bool IsFinished => Volatile.Read(ref finishedBy) == 1;
+        public bool IsFinished => FinishedBy >= 0;
     }
 
     /// <summary>
@@ -487,7 +497,7 @@ public class NewUpdater
                         {
                             Logger.Instance.Error(e, "Handing new auction");
                         }
-                        if (count == 0 && (race == null || race.TryClaimFirstHandOver()))
+                        if (count == 0 && (race == null || race.TryClaimFirstHandOver(iter)))
                         {
                             var updatedAt = s.Headers.Where(h => h.Key.ToLower() == "date").Select(h => h.Value).FirstOrDefault()?.FirstOrDefault();
                             var tage = s.Headers.Where(h => h.Key.ToLower() == "age").Select(h => h.Value).FirstOrDefault()?.FirstOrDefault();
@@ -514,7 +524,7 @@ public class NewUpdater
                 var finishedRound = race == null;
                 if (race != null && endedByItself)
                 {
-                    finishedRound = race.TryClaimFinish();
+                    finishedRound = race.TryClaimFinish(iter);
                     race.Finished.Cancel();
                     overallUpdateCancle.Cancel();
                 }
