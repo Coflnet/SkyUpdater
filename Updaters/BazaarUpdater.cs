@@ -148,7 +148,9 @@ public class BazaarUpdater : IDisposable
 
     public BazaarUpdater(Kafka.KafkaCreator kafkaCreator)
     {
-        producer = kafkaCreator?.BuildProducer<string, BazaarPull>();
+        producer = kafkaCreator?.BuildProducer<string, BazaarPull>(false, builder => builder
+            .SetKeySerializer(Coflnet.Sky.Core.SerializerFactory.GetSerializer<string>())
+            .SetValueSerializer(new BazaarSerializer()));
     }
 
     private void RecordProductCompleteness(BazaarPull pull)
