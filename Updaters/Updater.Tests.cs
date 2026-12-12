@@ -530,6 +530,7 @@ namespace Coflnet.Sky.Updater.Tests
             public PageConnections Mode = PageConnections.Shared;
             public Func<int, int, int, string> UrlOverride;
             public Func<int, TimeSpan?> DelayOverride;
+            public string RejectedAuction;
             public readonly Queue<HttpStatusCode> Statuses = new();
             public string UrlOf(int pageId, int iter, int tryCount) => PageUrl(pageId, iter, tryCount);
             public TimeSpan DelayOf(int iter) => StartDelay(iter);
@@ -549,6 +550,8 @@ namespace Coflnet.Sky.Updater.Tests
 
             protected override void FoundNew(int pageId, IProducer<string, SaveAuction> p, AuctionPage page, int tryCount, Auction auction, Activity prodSpan, int count)
             {
+                if (auction.Uuid == RejectedAuction)
+                    throw new InvalidOperationException("Auction receiver rejected handover");
                 Found.Enqueue((auction.Uuid, clock.Elapsed));
             }
 
@@ -679,6 +682,28 @@ namespace Coflnet.Sky.Updater.Tests
             Assert.That(found.Single(f => f.uuid == y.Uuid).at - started, Is.LessThan(TimeSpan.FromSeconds(1)));
             Assert.That(updater.Now - started, Is.LessThan(TimeSpan.FromSeconds(1.5)), "the paused body was waited for");
             Assert.That(results.Select(r => r.Item1), Is.All.EqualTo(stamp.LocalDateTime));
+            Assert.That(race.FirstHandOverBy, Is.EqualTo(0));
+            Assert.That(race.FinishedBy, Is.EqualTo(1));
+        }
+
+        [TestCase(false, -1)]
+        [TestCase(true, 0)]
+        public async Task RejectedHandOverDoesNotPreventLaterCredit(bool laterSuccess, int expectedFirst)
+        {
+            var lastUpdate = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 3000);
+            var stamp = lastUpdate.AddSeconds(60);
+            var rejected = CreateAuction(lastUpdate);
+            var updater = new RacingPageUpdater { RejectedAuction = rejected.Uuid };
+            var auctions = laterSuccess ? new[] { rejected, CreateAuction(lastUpdate) } : new[] { rejected };
+            updater.AddBody(TimeSpan.Zero, stamp, auctions, TimeSpan.Zero, null);
+            using var round = new CancellationTokenSource(20000);
+            var race = new NewUpdater.PageRace();
+
+            await updater.Download(lastUpdate.LocalDateTime, round, 0, race);
+
+            Assert.That(updater.Found.Select(f => f.uuid), Is.EqualTo(auctions.Skip(1).Select(a => a.Uuid)));
+            Assert.That(race.FinishedBy, Is.EqualTo(0));
+            Assert.That(race.FirstHandOverBy, Is.EqualTo(expectedFirst));
         }
 
         [Test]
@@ -702,6 +727,9 @@ namespace Coflnet.Sky.Updater.Tests
             Assert.That(updater.Now - started, Is.LessThan(TimeSpan.FromSeconds(1.5)));
             Assert.That(results.Select(r => r.Item1), Is.All.EqualTo(stamp.LocalDateTime));
             Assert.That(updater.Found.Select(f => f.uuid), Is.EqualTo(new[] { x.Uuid }));
+            Assert.That(race.FirstHandOverBy, Is.EqualTo(0));
+            Assert.That(race.FinishedBy, Is.EqualTo(0));
+            Assert.That(race.IsFinished, Is.True);
         }
 
         [Test]
@@ -930,6 +958,22 @@ namespace Coflnet.Sky.Updater.Tests
             Assert.That(race.BodyWall, Is.EqualTo(TimeSpan.Zero));
             Assert.That(race.BodyCpu, Is.EqualTo(TimeSpan.Zero));
             Assert.That(race.BodyGcPause, Is.EqualTo(TimeSpan.Zero));
+            Assert.That(race.FirstHandOverBy, Is.EqualTo(-1));
+            Assert.That(race.FinishedBy, Is.EqualTo(-1));
+        }
+
+        [Test]
+        public void LaterClaimsCannotChangeTheFirstHandOverOrFinish()
+        {
+            var race = new NewUpdater.PageRace();
+
+            Assert.That(race.TryClaimFirstHandOver(2), Is.True);
+            Assert.That(race.TryClaimFirstHandOver(3), Is.False);
+            Assert.That(race.FirstHandOverBy, Is.EqualTo(2));
+            Assert.That(race.TryClaimFinish(3), Is.True);
+            Assert.That(race.TryClaimFinish(4), Is.False);
+            Assert.That(race.FinishedBy, Is.EqualTo(3));
+            Assert.That(race.IsFinished, Is.True);
         }
 
         [Test]
