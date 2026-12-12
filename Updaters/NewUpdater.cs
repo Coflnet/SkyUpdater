@@ -489,15 +489,17 @@ public class NewUpdater
                             continue;
                         }
                         using var prodSpan = activitySource.CreateActivity("Prod", ActivityKind.Server)?.Start();
+                        var handedOver = false;
                         try
                         {
                             FoundNew(pageId, p, page, tryCount, auction, prodSpan, count);
+                            handedOver = true;
                         }
                         catch (Exception e)
                         {
                             Logger.Instance.Error(e, "Handing new auction");
                         }
-                        if (count == 0 && (race == null || race.TryClaimFirstHandOver(iter)))
+                        if (race == null ? count == 0 : handedOver && race.FirstHandOverBy < 0 && race.TryClaimFirstHandOver(iter))
                         {
                             var updatedAt = s.Headers.Where(h => h.Key.ToLower() == "date").Select(h => h.Value).FirstOrDefault()?.FirstOrDefault();
                             var tage = s.Headers.Where(h => h.Key.ToLower() == "age").Select(h => h.Value).FirstOrDefault()?.FirstOrDefault();
