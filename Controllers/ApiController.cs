@@ -26,9 +26,7 @@ public class ApiController : ControllerBase
     [HttpGet]
     public DateTime LastUpdate()
     {
-        if (Updater.LastPullComplete < DateTime.Now - TimeSpan.FromMinutes(2))
-            return default;
-        return Updater.LastPull + TimeSpan.FromSeconds(10);
+        return Updater.ReportedUpdateTime(DateTime.Now);
     }
 
     [Route("/skyblock/auctions")]

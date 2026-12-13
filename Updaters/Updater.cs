@@ -66,9 +66,36 @@ namespace Coflnet.Sky.Updater
         /// </summary>
         public event Action OnNewUpdateEnd;
 
+        /// <summary>
+        /// Hypixel's lastUpdated stamp of the newest auction snapshot this replica read
+        /// </summary>
         public static DateTime LastPull { get; internal set; }
+        /// <summary>
+        /// Local time this replica last got an answer from the auction api, older than <see cref="PullStaleAfter"/> means it is not pulling
+        /// </summary>
         public static DateTime LastPullComplete { get; internal set; }
         public static int UpdateSize { get; internal set; }
+        internal static readonly TimeSpan PullStaleAfter = TimeSpan.FromMinutes(2);
+
+        /// <summary>
+        /// Called by every pulling path (full and fast updater) when it read a snapshot.
+        /// Every replica pulls on its own, so each one can answer <c>/api/time</c> without the others.
+        /// </summary>
+        internal static void RecordPull(DateTime snapshotStamp, DateTime receivedAt)
+        {
+            LastPull = snapshotStamp;
+            LastPullComplete = receivedAt;
+        }
+
+        /// <summary>
+        /// The update time reported to other services, default while this replica has not pulled recently
+        /// </summary>
+        public static DateTime ReportedUpdateTime(DateTime now)
+        {
+            if (LastPullComplete < now - PullStaleAfter)
+                return default;
+            return LastPull + TimeSpan.FromSeconds(10);
+        }
 
         Prometheus.Counter newAuctions = Prometheus.Metrics.CreateCounter("sky_updater_new_auctions", "Increases every time a new auction is found");
 
@@ -157,7 +184,7 @@ namespace Coflnet.Sky.Updater
             }
             OnNewUpdateStart?.Invoke();
 
-            var binupdate = BinUpdater.GrabAuctions(apiClient).ConfigureAwait(false);
+            var binupdate = DownloadSoldAuctions().ConfigureAwait(false);
 
             var cancelToken = new CancellationTokenSource(TimeSpan.FromMinutes(2)).Token;
             cancelToken = CancellationTokenSource.CreateLinkedTokenSource(cancelToken, token).Token;
@@ -207,7 +234,8 @@ namespace Coflnet.Sky.Updater
                             if (index == 0)
                             {
                                 lastHypixelCache = res.LastUpdated;
-                                LastPull = res.LastUpdated;
+                                // the completion time keeps /api/time answering on the full updater replicas (0 and 1)
+                                RecordPull(res.LastUpdated, DateTime.Now);
                                 // correct update time
                                 Console.WriteLine($"Updating difference {lastUpdate} {res.LastUpdated}\n");
                             }
@@ -329,7 +357,12 @@ namespace Coflnet.Sky.Updater
         // one client for all pages so the connection is reused
         private static readonly RestClient pageClient = new RestClient("https://api.hypixel.net/v2/skyblock");
 
-        private async Task<AuctionPage> LoadPage(int page, DateTime latUpdate)
+        protected virtual Task<List<SaveAuction>> DownloadSoldAuctions()
+        {
+            return BinUpdater.GrabAuctions(apiClient);
+        }
+
+        protected virtual async Task<AuctionPage> LoadPage(int page, DateTime latUpdate)
         {
             var client = pageClient;
             var request = new RestRequest($"auctions?page={page}", Method.Get);

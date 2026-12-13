@@ -506,8 +506,7 @@ public class NewUpdater
                             Console.WriteLine($"\nFound first new {auction.Uuid} {auction.Start} {pageId}\t tries:{tryCount}\t i: {iter}");
 
                             // last "auction found" start
-                            Updater.LastPullComplete = intermediate;
-                            Updater.LastPull = (page._lastUpdated / 1000).ThisIsNowATimeStamp();
+                            Updater.RecordPull((page._lastUpdated / 1000).ThisIsNowATimeStamp(), intermediate);
                             firstByteTime.Set((downloadStart - pagUpdatedAt).TotalSeconds);
                             firstParsed.Set((intermediate - pagUpdatedAt).TotalSeconds);
                             Console.WriteLine($"dls:{downloadStart.Second}.{downloadStart.Millisecond} \tparse:{intermediate.Second}.{intermediate.Millisecond} \tnow: {DateTime.Now.Second}.{DateTime.Now.Millisecond} ({DateTime.Now - page.LastUpdated})  by{iter}\n{updatedAt} {tage}{(DateTime.Now - start)}");
